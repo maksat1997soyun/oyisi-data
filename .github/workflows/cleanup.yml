@@ -1,0 +1,43 @@
+name: cleanup
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: data
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove homework older than 24 hours
+        run: |
+          python3 - <<'PY'
+          import json, os, time
+          d = json.load(open("data.json"))
+          now = time.time() * 1000
+          keep, gone = [], []
+          for it in d.get("items", []):
+              (keep if now - it.get("created", 0) < 24 * 3600 * 1000 else gone).append(it)
+          d["items"] = keep
+          used = {p for it in keep for p in it.get("photos", [])}
+          removed = 0
+          for f in os.listdir("photos"):
+              if f != ".keep" and "photos/" + f not in used:
+                  os.remove("photos/" + f); removed += 1
+          json.dump(d, open("data.json", "w"), ensure_ascii=False, indent=1)
+          print(f"removed items={len(gone)} photos={removed}")
+          open(os.environ["GITHUB_ENV"], "a").write(f"CHANGED={1 if gone or removed else 0}\n")
+          PY
+      - name: Commit and squash history (keeps the repo small)
+        if: env.CHANGED == '1'
+        run: |
+          git config user.name "oyisi-bot"
+          git config user.email "oyisi-bot@users.noreply.github.com"
+          git checkout --orphan fresh
+          git add -A
+          git commit -q -m "Arassalaýyş: 24 sagatdan köne öý işleri pozuldy"
+          git push -f origin fresh:main
